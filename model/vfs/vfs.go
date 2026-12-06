@@ -8,6 +8,7 @@ package vfs
 import (
 	"errors"
 	"fmt"
+	"github.com/cozy/cozy-stack/pkg/config/config"
 	"io"
 	"net/http"
 	"os"
@@ -371,6 +372,9 @@ type DocPatch struct {
 	Executable  *bool      `json:"executable,omitempty"`
 	Encrypted   *bool      `json:"encrypted,omitempty"`
 	Class       *string    `json:"class,omitempty"`
+	// Mime fixes the mime of a file whose name changes its extension: never
+	// read from a request, only set by the callers that own the file type.
+	Mime *string `json:"-"`
 
 	Metadata *Metadata `json:"metadata,omitempty"`
 
@@ -973,9 +977,12 @@ func CreateFileDocCopy(doc *FileDoc, newDirID, copyName string) (*FileDoc, error
 			return nil, err
 		}
 		newdoc.DocName = copyName
-		mime, class := ExtractMimeAndClassFromFilename(copyName)
-		newdoc.Mime = mime
-		newdoc.Class = class
+		// A pointer keeps the mime of the app it points to, whatever its name
+		if pointer, _ := doc.Metadata[MetadataExternalID].(string); pointer == "" || !config.PointerPreview() {
+			mime, class := ExtractMimeAndClassFromFilename(copyName)
+			newdoc.Mime = mime
+			newdoc.Class = class
+		}
 	}
 	newdoc.CozyMetadata = nil
 	newdoc.InternalID = ""
@@ -984,6 +991,14 @@ func CreateFileDocCopy(doc *FileDoc, newDirID, copyName string) (*FileDoc, error
 	newdoc.RemoveReferencedBy()
 	newdoc.ResetFullpath()
 	newdoc.Metadata.RemoveCertifiedMetadata()
+	newdoc.movedTo = nil
+	newdoc.MarkCopyOf(FileRef{ID: doc.ID()})
+	// A copy of a pointer keeps the externalId of its source until the service
+	// that owns the pointers takes it in: the mark tells the consumers of the
+	// file events that a gesture on it is not a gesture on the source.
+	if _, ok := newdoc.Metadata[MetadataExternalID]; ok && config.PointerPreview() {
+		newdoc.Metadata[MetadataExternalCopyOf] = doc.ID()
+	}
 
 	return newdoc, nil
 }
@@ -1003,6 +1018,9 @@ var pointerMetadataKeys = []string{MetadataExternalID, MetadataExternalRole, Met
 // files API cannot write them: only the commands of the service on the
 // pointers do, through the VFS.
 func (m Metadata) DropPointerKeys() {
+	if !config.PointerPreview() {
+		return
+	}
 	for _, key := range pointerMetadataKeys {
 		delete(m, key)
 	}
@@ -1011,6 +1029,9 @@ func (m Metadata) DropPointerKeys() {
 // KeepPointerKeysOf sets in m the pointer keys of old, and returns m, which is
 // allocated when it is nil and old has such keys.
 func (m Metadata) KeepPointerKeysOf(old Metadata) Metadata {
+	if !config.PointerPreview() {
+		return m
+	}
 	for _, key := range pointerMetadataKeys {
 		if v, ok := old[key]; ok {
 			if m == nil {
