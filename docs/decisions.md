@@ -241,3 +241,9 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Julien Ficheux, in an agent session on 2026-12-03, on a [review comment](https://github.com/linagora/cozy-stack/pull/5491#discussion_r4782736920) of Anton Shepilov.
 - Why: the instance email names the owner of the applicative accounts in the directory, so bringing back a drifted email on an unrelated update would silently switch the accounts the user manages.
 - Scope: `model/instance/lifecycle` (`Patch`), contexts with `app_accounts`.
+
+## 2026-12-07, [Architecture] Hold production activation of pointer integration
+
+- Decision: build and exercise the protocol in isolation. No production intake, event publication, or reinterpretation of existing file metadata until the internal identity, mixed-version writers, exact drive and single-file roots are accounted for. A MIME list alone must not enable these paths.
+- Status: local integration proposal for #5464, not a rollout decision.
+- Scope: pointer commands, Drive events, VFS and HTTP metadata paths.
